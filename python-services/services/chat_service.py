@@ -3,41 +3,26 @@ from langdetect import detect
 import chromadb
 from typing import Dict, Any, Optional
 from sentence_transformers import SentenceTransformer
+import os
 
 class ChatService:
-    """
-    Multilingual chatbot service with cross-lingual retrieval.
-    Automatically detects question language and responds accordingly.
-    """
 
     def __init__(self, chroma_path: str = "/tmp/vidstream/rag_knowledge",
                  model_name: str = "qwen2.5:7b"):
-        self.llm = Ollama(model=model_name)
+        ollama_base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+        self.llm = Ollama(model=model_name, base_url=ollama_base_url, timeout=300)
         self.chroma_client = chromadb.PersistentClient(path=chroma_path)
-        # Use the same embedding model as EmbeddingService
         self.embedding_model = SentenceTransformer('paraphrase-multilingual-mpnet-base-v2')
         print(f"Chat service initialized with model: {model_name}")
 
     def chat(self, course_id: int, question: str,
              language: Optional[str] = None) -> Dict[str, Any]:
-        """
-        Answer questions about course content with source citations.
-
-        Args:
-            course_id: Course identifier
-            question: User question in any language (EN/ES/CA)
-            language: Optional forced response language (auto-detect if None)
-
-        Returns:
-            Dict with answer, sources, and language metadata
-        """
         try:
             if language is None:
                 language = detect(question)
 
             collection_name = f"course_{course_id}_mixed"
             
-            # Check if collection exists
             try:
                 collection = self.chroma_client.get_collection(collection_name)
             except Exception as e:
@@ -46,13 +31,10 @@ class ChatService:
                     "error": f"Course content not found. Please process the course first. Collection '{collection_name}' does not exist."
                 }
             
-            # Generate embedding for question using the same model as stored embeddings
             question_embedding = self.embedding_model.encode([question])[0].tolist()
             
-            # Use query_embeddings instead of query_texts to avoid dimension mismatch
             results = collection.query(query_embeddings=[question_embedding], n_results=5)
 
-            # Check if we have any results
             if not results['documents'] or len(results['documents'][0]) == 0:
                 return {
                     "success": False,
@@ -86,7 +68,6 @@ class ChatService:
             }
 
     def _get_chat_prompt(self, language: str, context: str, question: str) -> str:
-        """Generate prompt for chat response."""
         prompts = {
             "en": f"""
 Based only on the following course content, answer the question.

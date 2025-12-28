@@ -8,6 +8,9 @@
         return;
     }
     String currentUser = JwtSessionHelper.getUsername(session);
+    // For frontend (browser), use public URL through Nginx (port 80)
+    // Define once at the top to avoid duplicate variable errors
+    String apiUrl = "http://localhost/practica5-rest-service/resources";
 %>
 <!DOCTYPE html>
 <html>
@@ -98,7 +101,7 @@
         
         // Poll video status until ready
         function pollVideoStatus(videoId) {
-            const API_BASE_URL = '<%= System.getenv("REST_API_URL") != null ? System.getenv("REST_API_URL") : "http://localhost:8080/practica5-rest-service/resources" %>';
+            const API_BASE_URL = '<%= apiUrl %>';
             let pollCount = 0;
             const maxPolls = 300; // 5 minutes max (2 second intervals = 10 minutes total)
             let processingToast = null;
@@ -282,13 +285,7 @@
                 <% for (Video video : videos) { %>
                             <div class="video-card" data-video-id="<%= video.id %>">
                                 <div class="video-thumbnail">
-                                    <%
-                                        String apiBaseUrl = System.getenv("REST_API_URL");
-                                        if (apiBaseUrl == null || apiBaseUrl.isEmpty()) {
-                                            apiBaseUrl = "http://localhost:8080/practica5-rest-service/resources";
-                                        }
-                                    %>
-                                    <img src="<%= apiBaseUrl %>/video/thumbnail/<%= video.id %>" 
+                                    <img src="<%= apiUrl %>/video/thumbnail/<%= video.id %>" 
                                          alt="<%= video.title %>"
                                          onerror="this.style.display='none';">
                                     <div class="video-overlay">
@@ -428,7 +425,7 @@
     </div>
 
     <script>
-        const API_BASE_URL = '<%= System.getenv("REST_API_URL") != null ? System.getenv("REST_API_URL") : "http://localhost:8080/practica5-rest-service/resources" %>';
+        const API_BASE_URL = '<%= apiUrl %>';
 
         const processingVideos = [
             <%

@@ -8,18 +8,38 @@ import java.sql.SQLException;
 
 /**
  * Database connection manager for Practica 5 REST service.
- * Uses Derby Network Server at localhost:1527 with database 'pr5'.
+ * Uses Derby Network Server. Host and port can be configured via environment variables.
  */
 public class DatabaseManager {
 
-    private static final String DB_URL = "jdbc:derby://localhost:1527/pr5;create=true";
+    // Get Derby host from environment variable, default to localhost
+    private static final String DERBY_HOST = System.getenv("DERBY_HOST") != null 
+        ? System.getenv("DERBY_HOST") : "localhost";
+    // Get Derby port from environment variable, default to 1527
+    private static final String DERBY_PORT = System.getenv("DERBY_PORT") != null 
+        ? System.getenv("DERBY_PORT") : "1527";
+    
+    private static final String DB_URL = "jdbc:derby://" + DERBY_HOST + ":" + DERBY_PORT + "/pr5;create=true";
+    // Try both driver class names for compatibility
     private static final String DB_DRIVER = "org.apache.derby.jdbc.ClientDriver";
+    private static final String DB_DRIVER_ALT = "org.apache.derby.client.ClientAutoloadedDriver";
 
     /**
      * Obtain a new database connection.
      */
     public static Connection getConnection() throws SQLException, ClassNotFoundException {
-        Class.forName(DB_DRIVER);
+        // Try the primary driver first
+        try {
+            Class.forName(DB_DRIVER);
+        } catch (ClassNotFoundException e) {
+            // Fall back to alternative driver name
+            try {
+                Class.forName(DB_DRIVER_ALT);
+            } catch (ClassNotFoundException e2) {
+                // If both fail, try without explicit class loading (JDBC 4.0+ auto-loading)
+                System.out.println("Warning: Could not load Derby driver explicitly, relying on auto-loading");
+            }
+        }
         return DriverManager.getConnection(DB_URL);
     }
 

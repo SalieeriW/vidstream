@@ -2,34 +2,22 @@ from langchain_community.llms import Ollama
 from typing import Dict, Any, Optional
 import chromadb
 from sentence_transformers import SentenceTransformer
+import os
+import requests
+import time
 
 class RAGService:
-    """
-    RAG (Retrieval Augmented Generation) service for course note generation.
-    Supports multilingual content generation in EN/ES/CA.
-    """
 
     def __init__(self, chroma_path: str = "/tmp/vidstream/rag_knowledge",
                  model_name: str = "qwen2.5:7b"):
-        self.llm = Ollama(model=model_name)
+        ollama_base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+        self.llm = Ollama(model=model_name, base_url=ollama_base_url, timeout=300)
         self.chroma_client = chromadb.PersistentClient(path=chroma_path)
-        # Use the same embedding model as EmbeddingService
         self.embedding_model = SentenceTransformer('paraphrase-multilingual-mpnet-base-v2')
         print(f"RAG service initialized with model: {model_name}")
 
     def generate_notes(self, course_id: int, language: str = "en",
                       include_sources: bool = True) -> Dict[str, Any]:
-        """
-        Generate structured course notes in specified language.
-
-        Args:
-            course_id: Course identifier
-            language: Target language (en/es/ca)
-            include_sources: Whether to include source citations
-
-        Returns:
-            Dict with generated notes and metadata
-        """
         try:
             collection_name = f"course_{course_id}_mixed"
             print(f"Generating notes for course {course_id} in {language}")
@@ -40,11 +28,9 @@ class RAGService:
             query = self._get_summary_query(language)
             print(f"Querying collection with: {query}")
             
-            # Generate embedding for query using the same model as stored embeddings
             query_embedding = self.embedding_model.encode([query])[0].tolist()
             print(f"Generated query embedding with dimension: {len(query_embedding)}")
             
-            # Use query_embeddings instead of query_texts to avoid dimension mismatch
             results = collection.query(query_embeddings=[query_embedding], n_results=30)
             
             if not results['documents'] or len(results['documents'][0]) == 0:
@@ -59,8 +45,44 @@ class RAGService:
 
             prompt = self._get_notes_prompt(language, context, include_sources)
             print("Invoking LLM to generate notes...")
-            notes = self.llm.invoke(prompt)
-            print(f"Notes generated successfully, length: {len(notes) if notes else 0}")
+            
+            print("Generating notes (this may take 30-60 seconds)...")
+            max_retries = 3
+            retry_delay = 15
+            notes = None
+            last_error = None
+            
+            for attempt in range(max_retries):
+                try:
+                    print(f"Attempt {attempt + 1}/{max_retries} to invoke LLM...")
+                    notes = self.llm.invoke(prompt)
+                    if notes and len(notes) > 0:
+                        print(f"Notes generated successfully, length: {len(notes)}")
+                        break
+                    else:
+                        raise Exception("LLM returned empty response")
+                except Exception as llm_error:
+                    last_error = llm_error
+                    error_msg = str(llm_error)
+                    print(f"Attempt {attempt + 1} failed: {error_msg}")
+                    
+                    if attempt < max_retries - 1:
+                        print(f"Waiting {retry_delay} seconds before retry...")
+                        time.sleep(retry_delay)
+                        retry_delay += 10
+                    else:
+                        break
+            
+            if notes is None:
+                error_msg = f"Error invoking LLM after {max_retries} attempts: {str(last_error)}"
+                print(f"ERROR: {error_msg}")
+                import traceback
+                traceback.print_exc()
+                return {
+                    "success": False,
+                    "error": error_msg,
+                    "traceback": traceback.format_exc()
+                }
 
             return {
                 "success": True,
@@ -80,7 +102,6 @@ class RAGService:
             }
 
     def _get_summary_query(self, language: str) -> str:
-        """Get query for retrieving course summary content."""
         queries = {
             "en": "Summarize all key concepts, formulas, and examples from this course",
             "es": "Resume todos los conceptos clave, fórmulas y ejemplos de este curso",
@@ -89,7 +110,6 @@ class RAGService:
         return queries.get(language, queries["en"])
 
     def _get_notes_prompt(self, language: str, context: str, include_sources: bool) -> str:
-        """Generate prompt for notes generation."""
         source_instruction = {
             "en": "\n- Cite sources with [Source: Video HH:MM:SS, Slide N]" if include_sources else "",
             "es": "\n- Cita fuentes con [Fuente: Video HH:MM:SS, Diapositiva N]" if include_sources else "",

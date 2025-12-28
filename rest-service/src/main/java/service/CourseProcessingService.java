@@ -14,18 +14,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
-/**
- * Service to process courses: video->audio->transcription->embeddings->notes
- */
 public class CourseProcessingService {
 
     private static final String PYTHON_SERVICE_URL =
         System.getenv("PYTHON_SERVICE_URL") != null ?
         System.getenv("PYTHON_SERVICE_URL") : "http://localhost:5001";
 
-    /**
-     * Process course asynchronously: extract audio, transcribe, create embeddings
-     */
     public static void processCourseAsync(int courseId, String videoPath,
                                          String pdfPath, String language) {
         CompletableFuture.runAsync(() -> {
@@ -39,39 +33,30 @@ public class CourseProcessingService {
         });
     }
 
-    /**
-     * Main course processing pipeline
-     */
     public static void processCourse(int courseId, String videoPath,
                                     String pdfPath, String language) throws Exception {
 
         System.out.println("=== Processing Course " + courseId + " ===");
         CourseDAO.updateCourseStatus(courseId, "PROCESSING");
 
-        // Step 1: Extract audio from video
         String audioPath = extractAudio(videoPath, courseId);
         System.out.println("✓ Audio extracted: " + audioPath);
 
-        // Step 2: Transcribe audio
         String transcriptJson = transcribeAudio(audioPath, language, courseId);
         System.out.println("✓ Audio transcribed");
 
-        // Step 3: Extract PDF text (if provided)
         String pdfText = null;
         if (pdfPath != null && !pdfPath.isEmpty()) {
             pdfText = extractPdfText(pdfPath);
             System.out.println("✓ PDF text extracted");
         }
 
-        // Step 4: Create text chunks
         List<String> chunks = createChunks(transcriptJson, pdfText);
         System.out.println("✓ Created " + chunks.size() + " text chunks");
 
-        // Step 5: Generate embeddings and store in vector DB
         createEmbeddings(courseId, chunks);
         System.out.println("✓ Embeddings created and stored");
 
-        // Step 6: Generate notes in all three languages
         generateAllNotes(courseId);
         System.out.println("✓ Notes generated in EN/ES/CA");
 
@@ -79,15 +64,27 @@ public class CourseProcessingService {
         System.out.println("=== Course " + courseId + " processing complete ===");
     }
 
-    /**
-     * Extract audio from video using FFmpeg
-     */
     private static String extractAudio(String videoPath, int courseId) throws Exception {
         String audioPath = "/tmp/vidstream/audio/course_" + courseId + ".mp3";
 
         File audioDir = new File("/tmp/vidstream/audio");
         if (!audioDir.exists()) {
-            audioDir.mkdirs();
+            boolean created = audioDir.mkdirs();
+            if (!created) {
+                throw new Exception("Could not create audio directory: " + audioDir.getAbsolutePath() + ". Check permissions.");
+            }
+            try {
+                audioDir.setReadable(true, false);
+                audioDir.setWritable(true, false);
+                audioDir.setExecutable(true, false);
+            } catch (Exception e) {
+                System.err.println("Warning: Could not set permissions on audio directory: " + e.getMessage());
+            }
+        }
+
+        File videoFile = new File(videoPath);
+        if (!videoFile.exists()) {
+            throw new Exception("Video file not found: " + videoPath);
         }
 
         ProcessBuilder pb = new ProcessBuilder(
@@ -115,15 +112,12 @@ public class CourseProcessingService {
         int exitCode = process.waitFor();
         if (exitCode != 0) {
             System.err.println("FFmpeg output: " + output);
-            throw new Exception("FFmpeg failed with exit code: " + exitCode);
+            throw new Exception("FFmpeg failed with exit code: " + exitCode + ". Video file: " + videoPath);
         }
 
         return audioPath;
     }
 
-    /**
-     * Transcribe audio using Python STT service
-     */
     private static String transcribeAudio(String audioPath, String language,
                                          int courseId) throws Exception {
 
@@ -177,15 +171,11 @@ public class CourseProcessingService {
 
         String jsonResponse = response.toString();
 
-        // Save transcript to database (simplified - you can parse JSON for details)
         TranscriptDAO.insertTranscript(courseId, "Transcript text", jsonResponse, language, null);
 
         return jsonResponse;
     }
 
-    /**
-     * Extract text from PDF using Apache PDFBox
-     */
     private static String extractPdfText(String pdfPath) throws Exception {
         try (PDDocument document = PDDocument.load(new File(pdfPath))) {
             PDFTextStripper stripper = new PDFTextStripper();
@@ -193,13 +183,9 @@ public class CourseProcessingService {
         }
     }
 
-    /**
-     * Create text chunks for embedding
-     */
     private static List<String> createChunks(String transcriptJson, String pdfText) {
         List<String> chunks = new ArrayList<>();
 
-        // Extract text from transcript JSON
         if (transcriptJson != null && !transcriptJson.isEmpty()) {
             String transcriptText = extractTextFromTranscript(transcriptJson);
             if (transcriptText != null && !transcriptText.isEmpty()) {
@@ -207,12 +193,10 @@ public class CourseProcessingService {
             }
         }
 
-        // Simple chunking - split by sentences/paragraphs (max 500 chars)
         if (pdfText != null && !pdfText.isEmpty()) {
             chunks.addAll(chunkText(pdfText, "pdf"));
         }
 
-        // If no chunks created, add a placeholder to avoid empty list error
         if (chunks.isEmpty()) {
             System.out.println("Warning: No chunks created from transcript or PDF. Adding placeholder.");
             chunks.add("No content available for this course.");
@@ -221,42 +205,32 @@ public class CourseProcessingService {
         return chunks;
     }
 
-    /**
-     * Extract text from Whisper transcript JSON
-     * Expected format: {"success": true, "text": "...", "segments": [...]}
-     */
     private static String extractTextFromTranscript(String transcriptJson) {
         try {
-            // Look for "text" field in JSON
-            // Format: "text":"...actual text..."
             int textKeyIndex = transcriptJson.indexOf("\"text\"");
             if (textKeyIndex == -1) {
                 System.out.println("Warning: 'text' field not found in transcript JSON");
                 return null;
             }
             
-            // Find the colon after "text"
             int colonIndex = transcriptJson.indexOf(":", textKeyIndex);
             if (colonIndex == -1) {
                 System.out.println("Warning: Could not find colon after 'text' field");
                 return null;
             }
             
-            // Skip whitespace after colon
             int valueStart = colonIndex + 1;
             while (valueStart < transcriptJson.length() && 
                    Character.isWhitespace(transcriptJson.charAt(valueStart))) {
                 valueStart++;
             }
             
-            // Find the opening quote
             if (valueStart >= transcriptJson.length() || 
                 transcriptJson.charAt(valueStart) != '"') {
                 System.out.println("Warning: Text value does not start with quote");
                 return null;
             }
             
-            // Find the closing quote (handle escaped quotes)
             int quoteStart = valueStart + 1;
             int quoteEnd = quoteStart;
             while (quoteEnd < transcriptJson.length()) {
@@ -273,7 +247,6 @@ public class CourseProcessingService {
             }
             
             String text = transcriptJson.substring(quoteStart, quoteEnd);
-            // Unescape JSON
             text = text.replace("\\n", "\n")
                       .replace("\\r", "\r")
                       .replace("\\t", "\t")
@@ -313,9 +286,6 @@ public class CourseProcessingService {
         return chunks;
     }
 
-    /**
-     * Create embeddings via Python service
-     */
     private static void createEmbeddings(int courseId, List<String> chunks) throws Exception {
         StringBuilder jsonChunks = new StringBuilder("[");
 
@@ -339,9 +309,6 @@ public class CourseProcessingService {
         callPythonService("/api/embedding/create", requestBody);
     }
 
-    /**
-     * Generate notes in all three languages and save to database
-     */
     private static void generateAllNotes(int courseId) throws Exception {
         String notesEn = null;
         String notesEs = null;
@@ -354,7 +321,6 @@ public class CourseProcessingService {
             );
             String pythonResponse = callPythonService("/api/rag/generate_notes", requestBody);
             
-            // Extract notes from response
             String notes = extractNotesFromResponse(pythonResponse);
             if (notes != null) {
                 switch (lang) {
@@ -365,7 +331,6 @@ public class CourseProcessingService {
             }
         }
         
-        // Save all notes to database
         CourseNotesDAO.CourseNotes existingNotes = CourseNotesDAO.getNotesByCourseId(courseId);
         if (existingNotes == null) {
             CourseNotesDAO.insertNotes(courseId, notesEn, notesEs, notesCa);
@@ -378,13 +343,12 @@ public class CourseProcessingService {
     
     private static String extractNotesFromResponse(String jsonResponse) {
         try {
-            // Simple JSON parsing to extract "notes" field
             int notesStart = jsonResponse.indexOf("\"notes\":\"");
             if (notesStart == -1) {
                 return null;
             }
             
-            notesStart += 9; // Skip past "notes":"
+            notesStart += 9;
             int notesEnd = notesStart;
             boolean escaped = false;
             
@@ -411,7 +375,6 @@ public class CourseProcessingService {
             }
             
             String notes = jsonResponse.substring(notesStart, notesEnd);
-            // Unescape JSON string
             notes = notes.replace("\\\"", "\"")
                         .replace("\\n", "\n")
                         .replace("\\r", "\r")
@@ -431,6 +394,8 @@ public class CourseProcessingService {
         conn.setRequestMethod("POST");
         conn.setRequestProperty("Content-Type", "application/json");
         conn.setDoOutput(true);
+        conn.setConnectTimeout(300000);
+        conn.setReadTimeout(600000);
 
         try (OutputStream os = conn.getOutputStream()) {
             byte[] input = jsonBody.getBytes(StandardCharsets.UTF_8);

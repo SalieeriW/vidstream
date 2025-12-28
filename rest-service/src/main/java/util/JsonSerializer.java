@@ -3,6 +3,7 @@ package util;
 import database.VideoDAO;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * JSON serializer for practica5 video streaming platform.
@@ -65,6 +66,34 @@ public class JsonSerializer {
         json.append("\"error\":").append(quote(error)).append(",");
         json.append("\"message\":").append(quote(message)).append(",");
         json.append("\"status\":").append(status);
+        json.append("}");
+        return json.toString();
+    }
+
+    public static String toJson(Map<String, Object> data) {
+        if (data == null) {
+            return "{}";
+        }
+        StringBuilder json = new StringBuilder();
+        json.append("{");
+        boolean first = true;
+        for (Map.Entry<String, Object> entry : data.entrySet()) {
+            if (!first) {
+                json.append(",");
+            }
+            first = false;
+            json.append(quote(entry.getKey())).append(":");
+            Object value = entry.getValue();
+            if (value == null) {
+                json.append("null");
+            } else if (value instanceof String) {
+                json.append(quote((String) value));
+            } else if (value instanceof Number || value instanceof Boolean) {
+                json.append(value);
+            } else {
+                json.append(quote(value.toString()));
+            }
+        }
         json.append("}");
         return json.toString();
     }

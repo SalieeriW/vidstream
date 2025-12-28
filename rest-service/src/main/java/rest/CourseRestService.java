@@ -19,6 +19,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * REST service for multilingual course management.
@@ -158,12 +160,14 @@ public class CourseRestService {
             generatedAt = notes.generatedAt != null ? notes.generatedAt.toString() : "";
         }
 
-        String json = String.format(
-            "{\"courseId\":%d,\"language\":\"%s\",\"notes\":\"%s\",\"generatedAt\":\"%s\"}",
-            courseId, lang, escapeJson(content), escapeJson(generatedAt)
-        );
-
-        return Response.ok(json).build();
+        // Use JsonSerializer to properly build JSON response
+        Map<String, Object> responseData = new HashMap<>();
+        responseData.put("courseId", courseId);
+        responseData.put("language", lang);
+        responseData.put("notes", content != null ? content : "");
+        responseData.put("generatedAt", generatedAt);
+        
+        return Response.ok(JsonSerializer.toJson(responseData)).build();
     }
 
     @POST

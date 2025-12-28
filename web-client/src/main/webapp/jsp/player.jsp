@@ -96,10 +96,9 @@
         <script>
             const videoId = <%= video.id %>;
             <%
-                String apiUrl = System.getenv("REST_API_URL");
-                if (apiUrl == null || apiUrl.isEmpty()) {
-                    apiUrl = "http://localhost:8080/practica5-rest-service/resources";
-                }
+                // For frontend (browser), use public URL through Nginx (port 80)
+                // REST_API_URL is for server-side servlets, not for browser JavaScript
+                String apiUrl = "http://localhost/practica5-rest-service/resources";
             %>
             const apiBaseUrl = '<%= apiUrl %>';
             const manifestUrl = apiBaseUrl + '/video/stream/' + videoId;

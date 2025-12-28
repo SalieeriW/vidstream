@@ -4,25 +4,12 @@ from typing import Optional, Dict, Any
 from langdetect import detect
 
 class STTService:
-    """
-    Speech-to-Text service using OpenAI Whisper.
-    Supports multilingual transcription with EN/ES/CA optimization.
-    """
 
     def __init__(self):
         self.models = {}
 
     def get_whisper_model(self, language: str):
-        """
-        Load appropriate Whisper model based on language.
-        EN/ES use medium model, CA uses large model for better accuracy.
-        """
-        if language in ["en", "es"]:
-            model_size = "medium"
-        elif language == "ca":
-            model_size = "large"
-        else:
-            model_size = "large"
+        model_size = "base"
 
         if model_size not in self.models:
             print(f"Loading Whisper {model_size} model...")
@@ -31,7 +18,6 @@ class STTService:
         return self.models[model_size]
 
     def get_transcription_prompt(self, language: str, subject: Optional[str]) -> str:
-        """Generate optimized transcription prompt for better accuracy."""
         prompts = {
             "en": {
                 "cs": "This is a university computer science lecture about data structures, algorithms, and programming.",
@@ -58,17 +44,6 @@ class STTService:
 
     def transcribe(self, audio_path: str, language: str = "auto",
                    course_subject: Optional[str] = None) -> Dict[str, Any]:
-        """
-        Transcribe audio file to text with language detection.
-
-        Args:
-            audio_path: Path to audio file
-            language: Language code (en/es/ca/auto)
-            course_subject: Course subject for optimized prompts (cs/math/physics)
-
-        Returns:
-            Dict with transcription results including detected language and segments
-        """
         try:
             model = self.get_whisper_model(language if language != "auto" else "en")
             initial_prompt = self.get_transcription_prompt(

@@ -154,7 +154,12 @@
     </div>
 
     <script>
-        const apiBaseUrl = '<%= System.getenv("REST_API_URL") != null ? System.getenv("REST_API_URL") : "http://localhost:8080/practica5-rest-service/resources" %>';
+        <%
+            // For frontend (browser), use public URL through Nginx (port 80)
+            // REST_API_URL is for server-side servlets, not for browser JavaScript
+            String apiUrl = "http://localhost/practica5-rest-service/resources";
+        %>
+        const apiBaseUrl = '<%= apiUrl %>';
         const token = '<%= JwtSessionHelper.getToken(session) != null ? JwtSessionHelper.getToken(session) : "" %>';
         const contextPath = '<%= request.getContextPath() %>';
 

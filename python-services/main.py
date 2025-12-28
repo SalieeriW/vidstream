@@ -1,10 +1,11 @@
-from fastapi import FastAPI, UploadFile, HTTPException, File
+from fastapi import FastAPI, UploadFile, HTTPException, File, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Optional
 from pydantic import BaseModel
 import os
+import time
+from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 
-# Disable telemetry for ChromaDB and other libraries
 os.environ["ANONYMIZED_TELEMETRY"] = "False"
 os.environ["DO_NOT_TRACK"] = "1"
 os.environ["CHROMA_TELEMETRY"] = "0"
@@ -22,6 +23,35 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"]
 )
+
+REQUEST_COUNT = Counter(
+    "vidstream_requests_total",
+    "Total HTTP requests",
+    ["path", "method", "status"],
+)
+REQUEST_LATENCY = Histogram(
+    "vidstream_request_duration_seconds",
+    "HTTP request latency in seconds",
+    ["path", "method"],
+)
+
+
+@app.middleware("http")
+async def metrics_middleware(request: Request, call_next):
+    start = time.time()
+    response = await call_next(request)
+    duration = time.time() - start
+    path = request.url.path
+    method = request.method
+    status = response.status_code
+    REQUEST_LATENCY.labels(path=path, method=method).observe(duration)
+    REQUEST_COUNT.labels(path=path, method=method, status=status).inc()
+    return response
+
+
+@app.get("/metrics")
+async def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 stt_service = STTService()
 embedding_service = EmbeddingService()
@@ -61,7 +91,6 @@ async def transcribe_audio(
     language: str = "auto",
     course_subject: Optional[str] = None
 ):
-    """Transcribe audio file to text with language detection."""
     try:
         audio_path = f"/tmp/{audio_file.filename}"
         with open(audio_path, "wb") as f:
@@ -76,7 +105,6 @@ async def transcribe_audio(
 
 @app.post("/api/embedding/create")
 async def create_embeddings(request: EmbeddingRequest):
-    """Generate embeddings and store in vector database."""
     try:
         result = embedding_service.create_embeddings(request.course_id, request.chunks)
         if not result["success"]:
@@ -97,7 +125,6 @@ async def search_embeddings(
     n_results: int = 5,
     language_filter: Optional[str] = None
 ):
-    """Perform semantic search in course content."""
     result = embedding_service.search(course_id, query, n_results, language_filter)
     if not result["success"]:
         raise HTTPException(status_code=500, detail=result.get("error"))
@@ -105,7 +132,6 @@ async def search_embeddings(
 
 @app.post("/api/rag/generate_notes")
 async def generate_notes(request: NotesRequest):
-    """Generate structured course notes in specified language."""
     try:
         result = rag_service.generate_notes(
             request.course_id,
@@ -127,7 +153,6 @@ async def generate_notes(request: NotesRequest):
 
 @app.post("/api/chat")
 async def chat(request: ChatRequest):
-    """Answer questions about course content."""
     result = chat_service.chat(request.course_id, request.question, request.language)
     if not result["success"]:
         raise HTTPException(status_code=500, detail=result.get("error"))
