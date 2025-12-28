@@ -758,7 +758,7 @@ sequenceDiagram
     participant Whisper
     participant STrans as SentenceTransformer
     participant Chroma as ChromaDB
-    participant Ollama as Ollama (qwen2.5:7b)
+    participant Ollama as Ollama qwen2.5 7b
     participant Derby
 
     Note over Java: POST /course/{id}/process
@@ -1041,7 +1041,7 @@ sequenceDiagram
     participant Python as ChatService
     participant STrans as SentenceTransformer
     participant Chroma as ChromaDB
-    participant Ollama as qwen2.5:7b
+    participant Ollama as qwen2.5 7b
 
     User->>Java: POST /course/5/chat<br/>{ question, language }
     Java->>Python: POST /api/chat<br/>{ course_id, question, language }
@@ -1350,9 +1350,9 @@ stateDiagram-v2
 
         state GenerateNotes {
             [*] --> QueryChroma
-            QueryChroma --> GenEN: Ollama prompt (EN)
+            QueryChroma --> GenEN: Ollama prompt EN
             GenEN --> GenES: n_results=30
-            GenES --> GenCA: qwen2.5:7b
+            GenES --> GenCA: qwen2.5 7b
             GenCA --> SaveDB: CourseNotesDAO
             SaveDB --> [*]
         }
