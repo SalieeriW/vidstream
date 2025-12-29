@@ -69,7 +69,7 @@ practica5/
 ## Arquitectura general
 
 ```mermaid
-graph TB
+graph LR
     subgraph Browser
         USER[Usuario]
         DASHJS[dash.js Player]
@@ -131,7 +131,7 @@ graph TB
 Arquitectura de contenedores, red y volúmenes:
 
 ```mermaid
-graph TB
+graph LR
     subgraph DockerHost["Docker Host"]
         subgraph Network["vidstream-network (bridge)"]
             Derby["Derby Container<br/>eclipse-temurin:17-jre<br/>puerto 1527"]
